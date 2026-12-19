@@ -181,6 +181,9 @@ class HScript extends Iris
 		set('FlxAnimate', FlxAnimate);
 		#end
 
+		// API de scripting de V-Slice 0.8.7 (FunkinSprite, FunkinSound, Preferences...)
+		backend.VSliceAPI.register(function(name:String, value:Dynamic) set(name, value));
+
 		// Functions & Variables
 		set('setVar', function(name:String, value:Dynamic) {
 			MusicBeatState.getVariables().set(name, value);

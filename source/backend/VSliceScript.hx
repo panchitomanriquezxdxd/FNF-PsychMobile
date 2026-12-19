@@ -46,26 +46,26 @@ class VSliceScript
 	// ------------------------------------------------------------------ transpilador .hxc -> .hx
 	/** Tabla: nombre V-Slice -> [nombre Psych, parametros Psych, expresion del `event`]. */
 	static final DIRECT:Map<String, Array<String>> = [
-		'onCreate' => ['onCreate', '', '{}'],
-		'onUpdate' => ['onUpdate', 'elapsed', '{elapsed: elapsed}'],
-		'onBeatHit' => ['onBeatHit', '', '{beat: curBeat}'],
-		'onStepHit' => ['onStepHit', '', '{step: curStep}'],
-		'onSongStart' => ['onSongStart', '', '{}'],
-		'onSongEnd' => ['onEndSong', '', '{}'],
-		'onCountdownStart' => ['onStartCountdown', '', '{}'],
-		'onGameOver' => ['onGameOver', '', '{}'],
-		'onPause' => ['onPause', '', '{}'],
-		'onResume' => ['onResume', '', '{}'],
-		'onDestroy' => ['onDestroy', '', '{}']
+		'onCreate' => ['onCreate', '', 'VSEvents.make()'],
+		'onUpdate' => ['onUpdate', 'elapsed', 'VSEvents.make({elapsed: elapsed})'],
+		'onBeatHit' => ['onBeatHit', '', 'VSEvents.make({beat: curBeat, step: curStep})'],
+		'onStepHit' => ['onStepHit', '', 'VSEvents.make({beat: curBeat, step: curStep})'],
+		'onSongStart' => ['onSongStart', '', 'VSEvents.make()'],
+		'onSongEnd' => ['onEndSong', '', 'VSEvents.make()'],
+		'onCountdownStart' => ['onStartCountdown', '', 'VSEvents.make()'],
+		'onGameOver' => ['onGameOver', '', 'VSEvents.make()'],
+		'onPause' => ['onPause', '', 'VSEvents.make()'],
+		'onResume' => ['onResume', '', 'VSEvents.make()'],
+		'onDestroy' => ['onDestroy', '', 'VSEvents.make()']
 	];
 
-	/** Callbacks de V-Slice que en Psych son varios: se renombran a `__x` y se agregan envoltorios. */
+	/** Callbacks de V-Slice que en Psych son varios: se renombran a `__vs_x` y se agregan envoltorios. */
 	static final WRAPPED:Map<String, Array<String>> = [
-		// nombre V-Slice => [envoltorios Psych: "nombre(params)=expresion del event" separados por |]
-		'onNoteHit' => ['goodNoteHit(note)={note: note}', 'opponentNoteHit(note)={note: note}'],
-		'onNoteMiss' => ['noteMiss(note)={note: note}'],
-		'onNoteGhostMiss' => ['noteMissPress(direction)={direction: direction}'],
-		'onSongEvent' => ['onEvent(name, value1, value2)={event: {eventKind: name, value: value1, value1: value1, value2: value2}}']
+		// nombre V-Slice => envoltorios Psych "firma=expresion del event"
+		'onNoteHit' => ['goodNoteHit(note)=VSEvents.note(note, true)', 'opponentNoteHit(note)=VSEvents.note(note, true)'],
+		'onNoteMiss' => ['noteMiss(note)=VSEvents.note(note, false)'],
+		'onNoteGhostMiss' => ['noteMissPress(direction)=VSEvents.ghostMiss(direction)'],
+		'onSongEvent' => ['onEvent(name, value1, value2)=VSEvents.songEvent(name, value1, value2)']
 	];
 
 	public static function transpile(src:String, info:VSliceScriptInfo):String
@@ -90,12 +90,7 @@ class VSliceScript
 
 		// 3. APIs de V-Slice -> equivalentes de Psych
 		code = new EReg('super\\s*\\.\\s*\\w+\\s*\\([^;]*\\)\\s*;', 'g').replace(code, '');
-		code = new EReg('PlayState\\.instance\\.currentStage\\.', 'g').replace(code, '');
-		code = new EReg('Conductor\\.instance\\.currentBeat', 'g').replace(code, 'curBeat');
-		code = new EReg('Conductor\\.instance\\.currentStep', 'g').replace(code, 'curStep');
-		code = new EReg('Conductor\\.instance\\.beatLengthMs', 'g').replace(code, 'Conductor.crochet');
-		code = new EReg('Conductor\\.instance\\.stepLengthMs', 'g').replace(code, 'Conductor.stepCrochet');
-		code = new EReg('Conductor\\.instance\\.', 'g').replace(code, 'Conductor.');
+		code = new EReg('\\.characterId\\b', 'g').replace(code, '.curCharacter');
 		code = new EReg('\\.playAnimation\\s*\\(', 'g').replace(code, '.playAnim(');
 		code = new EReg('\\.getCurrentAnimation\\s*\\(\\s*\\)', 'g').replace(code, '.animation.curAnim.name');
 		code = new EReg('\\bthis\\.', 'g').replace(code, info.kind == 'character' ? '__self().' : '');
@@ -147,19 +142,25 @@ class VSliceScript
 	static function prelude(info:VSliceScriptInfo):String
 	{
 		var p:StringBuf = new StringBuf();
-		p.add("var FunkinSprite = {\n");
-		p.add("\tcreate: function(x, y, asset) { var s = new FlxSprite(x, y); s.loadGraphic(Paths.image(asset)); return s; },\n");
-		p.add("\tcreateSparrow: function(x, y, asset) { var s = new FlxSprite(x, y); s.frames = Paths.getSparrowAtlas(asset); return s; }\n");
-		p.add("};\n");
-		p.add("function getBoyfriend() { return PlayState.instance.boyfriend; }\n");
-		p.add("function getDad() { return PlayState.instance.dad; }\n");
-		p.add("function getGirlfriend() { return PlayState.instance.gf; }\n");
-		p.add("function getNamedProp(name) { return getVar(name); }\n");
+		// Estas dos clases chocan con las de Psych: dentro de este script se usan las de V-Slice (ver VSliceAPI).
+		p.add("var Conductor = VSConductor;\n");
+		p.add("var PlayState = VSPlayState;\n");
+		// Metodos que en V-Slice pertenecen a la clase Stage (this.*)
+		p.add("function getBoyfriend(pop) { return VSPlayState.instance.currentStage.getBoyfriend(); }\n");
+		p.add("function getPlayer(pop) { return VSPlayState.instance.currentStage.getBoyfriend(); }\n");
+		p.add("function getDad(pop) { return VSPlayState.instance.currentStage.getDad(); }\n");
+		p.add("function getOpponent(pop) { return VSPlayState.instance.currentStage.getDad(); }\n");
+		p.add("function getGirlfriend(pop) { return VSPlayState.instance.currentStage.getGirlfriend(); }\n");
+		p.add("function getCharacter(id) { return VSPlayState.instance.currentStage.getCharacter(id); }\n");
+		p.add("function getNamedProp(name) { return VSPlayState.instance.currentStage.getNamedProp(name); }\n");
+		p.add("function addProp(prop, name) { VSPlayState.instance.currentStage.addProp(prop, name); }\n");
+		p.add("function addBopper(prop, name) { VSPlayState.instance.currentStage.addProp(prop, name); }\n");
+		p.add("function refresh() {}\n");
 		if (info.kind == 'character')
 		{
 			p.add("var __ID = '" + info.id + "';\n");
 			p.add("function __self() {\n");
-			p.add("\tvar g = PlayState.instance;\n");
+			p.add("\tvar g = VSPlayState.instance.game;\n");
 			p.add("\tif (g.boyfriend != null && g.boyfriend.curCharacter == __ID) return g.boyfriend;\n");
 			p.add("\tif (g.dad != null && g.dad.curCharacter == __ID) return g.dad;\n");
 			p.add("\treturn g.gf;\n");
@@ -311,7 +312,7 @@ class VSliceScript
 			danceScript = "// Props animados del stage V-Slice '" + id + "' (danceEvery)\n"
 				+ "var __vsDance = [" + dances.join(', ') + "];\n"
 				+ "function onBeatHit() {\n"
-				+ "\tif (curStage != '" + escape(id) + "') return;\n"
+				+ "\tif (PlayState.curStage != '" + escape(id) + "') return;\n"
 				+ "\tfor (d in __vsDance) {\n"
 				+ "\t\tif (curBeat % d[1] == 0) {\n"
 				+ "\t\t\tvar s = getVar(d[0]);\n"
