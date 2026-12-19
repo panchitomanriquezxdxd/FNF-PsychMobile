@@ -5,6 +5,8 @@ import haxe.Json;
 import haxe.io.Path;
 
 import backend.Song;
+import backend.VSliceScript;
+import backend.VSliceScript.VSliceScriptInfo;
 import states.editors.content.VSlice;
 
 /**
@@ -24,7 +26,14 @@ import states.editors.content.VSlice;
  * asi que se puede retocar el resultado a mano. Para volver a convertir un mod hay que borrar
  * el archivo `.vslice_converted` de su carpeta.
  *
- * Limitacion: los scripts `.hxc` (Polymod) y los stages de V-Slice no se ejecutan ni se convierten.
+ *  - `data/stages/<id>.json`         -> `stages/<id>.json` (props como `objects` de Psych)
+ *  - scripts `.hxc` (en `scripts/` o `data/`), segun la clase que extiendan:
+ *      Stage -> `stages/<id>.hx`, Song -> `data/<cancion>/<Clase>.hx`,
+ *      *Character -> `characters/<id>.hx`, Module -> `scripts/vslice_<id>.hx`
+ *    (ver `VSliceScript`: es una traduccion best-effort sobre Iris, no Polymod real)
+ *
+ * Limitacion: solo se traduce la API de scripting mas comun de V-Slice; clases propias de V-Slice
+ * (FunkinSound, FlxAtlasSprite, etc.) no existen en Psych y daran error en el log del script.
  */
 class VSliceMods
 {
@@ -82,6 +91,100 @@ class VSliceMods
 		convertSongs(folder, opponents, difficulties);
 		convertCharacters(folder);
 		convertLevels(mod, folder, opponents, difficulties);
+		convertStages(folder);
+		convertScripts(folder);
+	}
+
+	// ---------------------------------------------------------------- stages
+	static function convertStages(folder:String):Void
+	{
+		var dir:String = '$folder/data/stages';
+		if (!FileSystem.exists(dir) || !FileSystem.isDirectory(dir)) return;
+
+		for (file in FileSystem.readDirectory(dir))
+		{
+			if (Path.extension(file) != 'json') continue;
+
+			var id:String = Path.withoutExtension(file);
+			var out:String = '$folder/stages/$id.json';
+			if (FileSystem.exists(out)) continue;
+
+			try
+			{
+				var src:Dynamic = Json.parse(File.getContent('$dir/$file'));
+				var result = VSliceScript.convertStage(id, src);
+
+				ensureDir('$folder/stages');
+				File.saveContent(out, Json.stringify(result.stage, null, '\t'));
+
+				if (result.danceScript != null)
+				{
+					ensureDir('$folder/scripts');
+					var dancePath:String = '$folder/scripts/vslice_dance_$id.hx';
+					if (!FileSystem.exists(dancePath)) File.saveContent(dancePath, result.danceScript);
+				}
+			}
+			catch (e:Dynamic)
+			{
+				trace('[VSliceMods] no se pudo convertir el stage "$id": $e');
+			}
+		}
+	}
+
+	// ---------------------------------------------------------------- scripts .hxc
+	static function convertScripts(folder:String):Void
+	{
+		var files:Array<String> = [];
+		collectHxc('$folder/scripts', files);
+		collectHxc('$folder/data', files);
+
+		for (path in files)
+		{
+			try
+			{
+				var src:String = File.getContent(path);
+				var info:VSliceScriptInfo = VSliceScript.analyze(src);
+				if (info == null)
+				{
+					trace('[VSliceMods] script no reconocido (se omite): $path');
+					continue;
+				}
+
+				var out:String = switch (info.kind)
+				{
+					case 'stage': ensureDir('$folder/stages'); '$folder/stages/${info.id}.hx';
+					case 'character': ensureDir('$folder/characters'); '$folder/characters/${info.id}.hx';
+					case 'song':
+						var songDir:String = '$folder/data/' + Paths.formatToSongPath(info.id);
+						ensureDir(songDir);
+						'$songDir/vslice_${info.className}.hx';
+					default: ensureDir('$folder/scripts'); '$folder/scripts/vslice_${info.className}.hx';
+				}
+				if (FileSystem.exists(out)) continue;
+
+				File.saveContent(out, VSliceScript.transpile(src, info));
+			}
+			catch (e:Dynamic)
+			{
+				trace('[VSliceMods] no se pudo convertir el script "$path": $e');
+			}
+		}
+	}
+
+	static function collectHxc(dir:String, into:Array<String>):Void
+	{
+		if (!FileSystem.exists(dir) || !FileSystem.isDirectory(dir)) return;
+		for (entry in FileSystem.readDirectory(dir))
+		{
+			var full:String = '$dir/$entry';
+			if (FileSystem.isDirectory(full)) collectHxc(full, into);
+			else if (Path.extension(entry) == 'hxc') into.push(full);
+		}
+	}
+
+	static function ensureDir(dir:String):Void
+	{
+		if (!FileSystem.exists(dir)) FileSystem.createDirectory(dir);
 	}
 
 	// ---------------------------------------------------------------- pack.json
