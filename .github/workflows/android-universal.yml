@@ -1,0 +1,55 @@
+name: Android Universal APK
+
+# Compila SOLO Android: un unico APK universal con armeabi-v7a y arm64-v8a.
+on: workflow_dispatch
+
+env:
+  HAXE_VERSION: 4.3.6
+  PROJECT_NAME: PsychEngine
+
+jobs:
+  build:
+    name: Android (armeabi-v7a + arm64-v8a)
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Haxe
+        uses: krdlab/setup-haxe@master
+        with:
+          haxe-version: ${{ env.HAXE_VERSION }}
+
+      - name: Setup Android NDK
+        id: setup-ndk
+        uses: nttld/setup-ndk@main
+        with:
+          ndk-version: r27c
+          add-to-path: false
+
+      - name: Install Libraries
+        run: sh ./setup/unix.sh
+
+      - name: Optimize PNGs (lower quality)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pngvenv"
+          "$RUNNER_TEMP/pngvenv/bin/pip" install --quiet pillow
+          "$RUNNER_TEMP/pngvenv/bin/python" setup/optimize_pngs.py assets
+
+      - name: Configure Android
+        run: |
+          haxelib run lime config ANDROID_SDK $ANDROID_HOME
+          haxelib run lime config ANDROID_NDK_ROOT ${{ steps.setup-ndk.outputs.ndk-path }}
+          haxelib run lime config JAVA_HOME $JAVA_HOME_17_arm64
+          haxelib run lime config ANDROID_SETUP true
+
+      # Sin banderas de arquitectura, lime compila armv7 y arm64 en el mismo APK (universal).
+      - name: Compile
+        run: haxelib run lime build android -final
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PROJECT_NAME }}-Android-Universal
+          path: export/release/android/bin/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
