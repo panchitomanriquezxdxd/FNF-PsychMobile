@@ -78,8 +78,8 @@ class VSConductor
 	function get_timeSignatureDenominator():Int return 4;
 	function get_beatsPerMeasure():Float return 4;
 	function get_stepsPerMeasure():Int return 16;
-	function get_currentBeat():Int return (PlayState.instance != null) ? PlayState.instance.curBeat : 0;
-	function get_currentStep():Int return (PlayState.instance != null) ? PlayState.instance.curStep : 0;
+	function get_currentBeat():Int return (PlayState.instance != null) ? Std.int(Reflect.getProperty(PlayState.instance, 'curBeat')) : 0;
+	function get_currentStep():Int return (PlayState.instance != null) ? Std.int(Reflect.getProperty(PlayState.instance, 'curStep')) : 0;
 	function get_currentMeasure():Int return Std.int(get_currentBeat() / 4);
 	function get_currentBeatTime():Float return Conductor.songPosition / Conductor.crochet;
 	function get_currentStepTime():Float return Conductor.songPosition / Conductor.stepCrochet;
