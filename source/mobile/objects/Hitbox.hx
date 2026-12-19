@@ -26,6 +26,11 @@ import openfl.geom.Matrix;
 
 class Hitbox extends MobileInputManager implements IMobileControls
 {
+	// Valores de FunkinHint.HINT_ALPHA_STYLE[INVISIBLE_TILL_PRESS] del V-Slice oficial
+	static final VSLICE_PRESSED_ALPHA:Float = 0.3;
+	static final VSLICE_RELEASED_ALPHA:Float = 0.00001;
+	static final VSLICE_TWEEN_TIME:Float = 0.01;
+
 	final offsetFir:Int = (ClientPrefs.data.hitboxPos ? Std.int(FlxG.height / 4) * 3 : 0);
 	final offsetSec:Int = (ClientPrefs.data.hitboxPos ? 0 : Std.int(FlxG.height / 4));
 
@@ -111,19 +116,66 @@ class Hitbox extends MobileInputManager implements IMobileControls
 		hint.statusIndicatorType = NONE;
 		hint.loadGraphic(createHintGraphic(Width, Height));
 
-		hint.label = new FlxSprite();
-		hint.label.loadGraphic(createHintGraphic(Width, Math.floor(Height * 0.035), true));
+		// "V-Slice" = hitbox oficial de FNF V-Slice (FunkinHitbox / FunkinHint)
+		final vslice:Bool = ClientPrefs.data.hitboxType == "V-Slice";
 
-		if (ClientPrefs.data.hitboxPos)
-			hint.label.offset.y -= (hint.height - hint.label.height) / 2;
+		hint.label = new FlxSprite();
+		if (vslice)
+		{
+			hint.label.loadGraphic(createVSliceLabelGraphic(Width, Height, Math.floor(Height * 0.035)));
+		}
 		else
-			hint.label.offset.y += (hint.height - hint.label.height) / 2;
+		{
+			hint.label.loadGraphic(createHintGraphic(Width, Math.floor(Height * 0.035), true));
+
+			if (ClientPrefs.data.hitboxPos)
+				hint.label.offset.y -= (hint.height - hint.label.height) / 2;
+			else
+				hint.label.offset.y += (hint.height - hint.label.height) / 2;
+		}
 
 		hint.labelStatusDiff = 0;
 		hint.label.alpha = 0;
-		hint.label.visible = false;
+		hint.label.visible = vslice;
 
-		if (ClientPrefs.data.hitboxType != "Hidden")
+		if (vslice)
+		{
+			// Mismo comportamiento que FunkinHint.initTween(INVISIBLE_TILL_PRESS):
+			// al tocar el hint se ilumina y el borde (label) se apaga; al soltar pasa lo contrario.
+			// Con la opacidad por defecto (0.6) los valores son exactamente los oficiales.
+			final alphaScale:Float = ClientPrefs.data.controlsAlpha > 0 ? ClientPrefs.data.controlsAlpha / 0.6 : 1;
+			final pressedAlpha:Float = Math.min(VSLICE_PRESSED_ALPHA * alphaScale, 1);
+			final releasedAlpha:Float = VSLICE_RELEASED_ALPHA;
+
+			var hintTween:FlxTween = null;
+			var labelTween:FlxTween = null;
+
+			function vsliceTween(target:Float):Void
+			{
+				if (hintTween != null)
+					hintTween.cancel();
+				if (labelTween != null)
+					labelTween.cancel();
+
+				hintTween = FlxTween.tween(hint, {alpha: target}, VSLICE_TWEEN_TIME, {ease: FlxEase.circInOut});
+				labelTween = FlxTween.tween(hint.label, {alpha: (pressedAlpha + releasedAlpha) - target}, VSLICE_TWEEN_TIME, {ease: FlxEase.circInOut});
+			}
+
+			hint.label.alpha = pressedAlpha;
+
+			hint.onDown.callback = function()
+			{
+				onButtonDown.dispatch(hint);
+				vsliceTween(pressedAlpha);
+			}
+
+			hint.onOut.callback = hint.onUp.callback = function()
+			{
+				onButtonUp.dispatch(hint);
+				vsliceTween(releasedAlpha);
+			}
+		}
+		else if (ClientPrefs.data.hitboxType != "Hidden")
 		{
 			var hintTween:FlxTween = null;
 
@@ -163,6 +215,8 @@ class Hitbox extends MobileInputManager implements IMobileControls
 		hint.solid = hint.moves = false;
 		hint.alpha = 0;
 		hint.canChangeLabelAlpha = false;
+		if (vslice)
+			hint.label.alpha = Math.min(VSLICE_PRESSED_ALPHA * (ClientPrefs.data.controlsAlpha > 0 ? ClientPrefs.data.controlsAlpha / 0.6 : 1), 1);
 		hint.label.antialiasing = hint.antialiasing = ClientPrefs.data.antialiasing;
 		hint.color = Color;
 
@@ -197,6 +251,15 @@ class Hitbox extends MobileInputManager implements IMobileControls
 			shape.graphics.drawRect(0, 0, Width, Height);
 			shape.graphics.endFill();
 		}
+		else if (ClientPrefs.data.hitboxType == "V-Slice")
+		{
+			// FunkinHitbox.createHintLaneGraphic: degradado radial transparente en el centro y opaco en los bordes
+			var matrix:Matrix = new Matrix();
+			matrix.createGradientBox(Width, Height, 0, 0, 0);
+			shape.graphics.beginGradientFill(RADIAL, [0xFFFFFF, 0xFFFFFF], [0, 1], [60, 255], matrix, PAD, RGB, 0);
+			shape.graphics.drawRect(0, 0, Width, Height);
+			shape.graphics.endFill();
+		}
 		else
 		{
 			shape.graphics.lineStyle(3, 0xFFFFFF, 1);
@@ -219,4 +282,33 @@ class Hitbox extends MobileInputManager implements IMobileControls
 
 		return FlxG.bitmap.add(bitmap);
 	}
-		}
+
+	/**
+	 * Borde de la lane del hitbox oficial (FunkinHitbox.createHintLaneLabelGraphic):
+	 * una franja con degradado lineal arriba y otra abajo, el resto transparente.
+	 */
+	function createVSliceLabelGraphic(Width:Int, Height:Int, LabelHeight:Int):FlxGraphic
+	{
+		var shape:Shape = new Shape();
+		shape.graphics.beginFill(0, 0);
+		shape.graphics.drawRect(0, 0, Width, Height);
+		shape.graphics.endFill();
+
+		var top:Matrix = new Matrix();
+		top.createGradientBox(Width, LabelHeight, Math.PI / 2, 0, 0);
+		shape.graphics.beginGradientFill(LINEAR, [0xFFFFFF, 0xFFFFFF], [1, 0], [0, 255], top);
+		shape.graphics.drawRect(0, 0, Width, LabelHeight);
+		shape.graphics.endFill();
+
+		var bottom:Matrix = new Matrix();
+		bottom.createGradientBox(Width, LabelHeight, Math.PI / 2, 0, Height - LabelHeight);
+		shape.graphics.beginGradientFill(LINEAR, [0xFFFFFF, 0xFFFFFF], [0, 1], [0, 255], bottom);
+		shape.graphics.drawRect(0, Height - LabelHeight, Width, LabelHeight);
+		shape.graphics.endFill();
+
+		var bitmap:BitmapData = new BitmapData(Width, Height, true, 0);
+		bitmap.draw(shape, null, null, null, null, true);
+
+		return FlxG.bitmap.add(bitmap);
+	}
+}

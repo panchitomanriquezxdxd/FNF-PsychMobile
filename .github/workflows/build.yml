@@ -54,6 +54,11 @@ jobs:
       - name: Install Libraries
         run: ${{ inputs.setupCommand }}
 
+      - name: Optimize PNGs (lower quality)
+        run: |
+          python3 -m pip install --break-system-packages pillow || python3 -m pip install pillow
+          python3 setup/optimize_pngs.py assets
+
       - name: Configure Android
         if: inputs.name == 'Android'
         run: |

@@ -78,6 +78,10 @@ class Main extends Sprite
 		hxvlc.util.Handle.init(#if (hxvlc >= "1.8.0")  ['--no-lua'] #end);
 		#end
 
+		#if MODS_ALLOWED
+		backend.VSliceMods.convertAll(); // Convierte los mods de V-Slice a formato Psych (una sola vez por mod)
+		#end
+
 		#if LUA_ALLOWED
 		Mods.pushGlobalMods();
 		#end
